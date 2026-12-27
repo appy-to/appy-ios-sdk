@@ -65,7 +65,8 @@ enum Links {
         let isOnLinkDomain = host(of: url).map(domains.contains) == true
         return AppyDeepLink(
             url: url,
-            slug: isOnLinkDomain ? url.pathComponents.first { $0 != "/" } ?? "" : "",
+            slug: isOnLinkDomain ? (url.pathComponents.first { $0 != "/" } ?? "")
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\u{a0}\u{200b}\u{200c}\u{200d}\u{200e}\u{200f}\u{2060}\u{feff}")) : "",
             parameters: publicParameters(of: url)
         )
     }

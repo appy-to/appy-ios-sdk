@@ -20,7 +20,7 @@ The hosted SDK features require an Enterprise plan. You do not need a secret API
 
 1. Choose **File → Add Package Dependencies…**.
 2. Enter `https://github.com/appy-to/appy-ios-sdk.git`.
-3. Select **Up to Next Major Version**, starting at `1.0.0`.
+3. Select **Up to Next Major Version**, starting at `1.1.0`.
 4. Add the **AppySDK** library to your app target. Keep this library name.
 
 ## 3. Connect your link domain to your app

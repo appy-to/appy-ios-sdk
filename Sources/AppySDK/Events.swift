@@ -15,7 +15,7 @@ extension Appy {
             return log(.debug, "Tracking is disabled; event \"\(rawName)\" was not recorded.")
         }
         let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (1...64).contains(name.unicodeScalars.count) else {
+        guard (1...64).contains(name.unicodeScalars.count), !name.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else {
             return log(.error, "Event names must be 1-64 characters; \"\(rawName.prefix(64))\" was dropped.")
         }
         let customId = deduplicationId.flatMap { validDeduplicationId($0, event: name) }
@@ -28,6 +28,10 @@ extension Appy {
             "timestamp": Links.timestamp(timestamp),
             "properties": sanitized(properties, event: name)
         ]
+        if !firstOpenCompleted {
+            defaults.set(launchOpenId, forKey: "pendingOpenId")
+            event["openId"] = launchOpenId
+        }
         event["userId"] = userIdValue
         if let revenue {
             let code = currency?.trimmingCharacters(in: .whitespaces).uppercased() ?? ""
@@ -48,6 +52,13 @@ extension Appy {
         }
         saveEvents()
         log(.debug, "Queued event \"\(name)\".")
+        let amount = event["revenue"] != nil ? revenue : nil
+        if launch == .finished {
+            evaluateConversionSchema(event: name, revenue: amount)
+        } else {
+            if pendingConversions.count == Self.maximumQueuedEvents { pendingConversions.removeFirst() }
+            pendingConversions.append((name, amount, timestamp))
+        }
         if events.count >= 20 {
             requestFlush()
         } else {
@@ -117,6 +128,10 @@ extension Appy {
     }
 
     func clearEvents() {
+        debounceGeneration += 1
+        isBackingOff = false
+        failedFlushes = 0
+        isSending = false
         events.removeAll()
         saveEvents()
         pump()
@@ -150,7 +165,9 @@ extension Appy {
         let ids = Set(batch.compactMap { $0["id"] as? String })
         isSending = true
         log(.debug, "Sending \(batch.count) event(s).")
+        let generation = trackingGeneration
         post("v1/sdk/events", ["installId": installId, "events": batch]) { [weak self] status, json, retryAfter in
+            guard self?.trackingGeneration == generation else { return }
             self?.finishBatch(ids, status: status, json: json, retryAfter: retryAfter)
         }
     }
@@ -183,7 +200,9 @@ extension Appy {
             isBackingOff = true
             let delay = max(retryAfter ?? 0, min(pow(2, Double(failedFlushes + 1)), 300))
             log(.warning, "\(events.count) event(s) stay queued; sending is retried in \(Int(delay)) s.")
+            let generation = trackingGeneration
             after(delay) { [weak self] in
+                guard self?.trackingGeneration == generation else { return }
                 self?.isBackingOff = false
                 self?.requestFlush()
             }

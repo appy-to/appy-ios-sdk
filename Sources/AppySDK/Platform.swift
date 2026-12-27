@@ -1,11 +1,23 @@
 import Foundation
 import os.log
+#if os(iOS)
+import AppTrackingTransparency
+#endif
 #if canImport(UIKit)
 import UIKit
 #endif
 
 enum Platform {
     private static let osLog = OSLog(subsystem: "to.appy.sdk", category: "Appy")
+
+    static func attAuthorized() -> Bool {
+        #if os(iOS)
+        if #available(iOS 14, *) {
+            return ATTrackingManager.trackingAuthorizationStatus == .authorized
+        }
+        #endif
+        return false
+    }
 
     static let eventsFile = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask).first?

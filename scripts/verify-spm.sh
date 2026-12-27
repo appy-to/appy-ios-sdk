@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Resolve the public tag in a new consumer, without using the monorepo checkout.
-version="${1:-1.0.0}"
+version="${1:-1.1.0}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Usage: $0 [version]" >&2; exit 64; }
 consumer="$(mktemp -d "${TMPDIR:-/tmp}/appy-spm-consumer.XXXXXX")"
 trap 'rm -rf "$consumer"' EXIT

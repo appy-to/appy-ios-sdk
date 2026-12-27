@@ -4,8 +4,9 @@ extension Appy {
     func awaitDeferredLink() {
         guard deferredWait == .notStarted, !firstOpenCompleted, let timeout = configuration?.deferredDeepLinkTimeout else { return }
         deferredWait = .waiting
+        let generation = trackingGeneration
         after(timeout) { [weak self] in
-            guard self?.deferredWait == .waiting else { return }
+            guard self?.trackingGeneration == generation, self?.deferredWait == .waiting else { return }
             self?.log(.warning, "No deferred deep link answer within \(timeout) s; onDeepLink receives .failed(.timeout).")
             self?.answerDeferred(.failed(.timeout))
         }
@@ -14,7 +15,7 @@ extension Appy {
     func answerDeferred(_ result: AppyDeepLinkResult) {
         let link = result.link
         guard deferredWait == .waiting else {
-            if deferredWait == .done, let link {
+            if !resolvedExplicitLink, deferredWait == .done, let link {
                 latestLink = link
                 log(.info, "The deferred deep link \(link.slug) arrived after the timeout; it is kept in latestDeepLink.")
             }

@@ -19,7 +19,10 @@ final class Harness {
     private(set) var deliveredOffMain = false
     var acceptsURLs = true
     var appleAdsToken: String?
+    var attAuthorized = false
     private(set) var appleAdsTokenRequests = 0
+    private(set) var conversionCalls: [(fine: Int, coarse: AppyCoarseConversionValue, lock: Bool)] = []
+    var conversionError: Error?
 
     init() {
         defaults = UserDefaults(suiteName: suite)!
@@ -54,7 +57,12 @@ final class Harness {
             appleAdsToken: { [unowned self] in
                 appleAdsTokenRequests += 1
                 return appleAdsToken
-            }
+            },
+            conversionValues: { [unowned self] fine, coarse, lock, done in
+                conversionCalls.append((fine, coarse, lock))
+                done(conversionError)
+            },
+            attAuthorized: { [unowned self] in attAuthorized }
         )
     }
 

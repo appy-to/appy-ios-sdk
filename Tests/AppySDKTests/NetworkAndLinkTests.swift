@@ -22,6 +22,10 @@ final class NetworkAndLinkTests: XCTestCase {
 
         let retryDelays = Array(harness.clock.delays.drop(while: launchTimers.contains))
         XCTAssertEqual(harness.opens.count, 3)
+        let openIDs = harness.opens.compactMap { $0["openId"] as? String }
+        XCTAssertEqual(openIDs.count, 3)
+        XCTAssertEqual(Set(openIDs).count, 1)
+        XCTAssertNotNil(openIDs.first.flatMap(UUID.init(uuidString:)))
         XCTAssertEqual(retryDelays.count, 2)
         XCTAssertEqual(retryDelays[0], 1.05, accuracy: 0.051)
         XCTAssertEqual(retryDelays[1], 2.1, accuracy: 0.101)

@@ -3,8 +3,13 @@ import Foundation
 public struct AppyConfiguration: Sendable {
     public var publishableKey: String
     public var linkDomains: [String]
+    /// Set by the Flutter and React Native adapters.
+    public var wrapper: String?
+    public var wrapperVersion: String?
     public var emailLinkDomains: [String] = []
     public var apiBaseURL = URL(string: "https://api.appy.to")!
+    /// A separate HTTPS tracking host for self-hosted installations.
+    public var advertisingAPIBaseURL: URL?
     public var logLevel = AppyLogLevel.error
     public var launchLinkWaitInterval: TimeInterval = 0.5
     public var requestTimeout: TimeInterval = 10

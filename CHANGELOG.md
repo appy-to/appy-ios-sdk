@@ -2,7 +2,22 @@
 
 All notable changes to the Appy iOS SDK are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Release tags equal `Appy.sdkVersion`.
 
-## [1.0.0] - Unreleased
+## [1.1.0] - 2026-12-27
+
+### Added
+
+- Automatic conversion rules from the dashboard, with a cached schema for offline launches.
+- Explicit advertising consent, optional app-provided advertising identifiers and consent revocation.
+- `updateConversionValue(_:coarseValue:lockWindow:completion:)`, which updates the AdAttributionKit conversion value on iOS 17.4 and newer and the SKAdNetwork conversion value on iOS 16.1 and newer in one call, with `AppyCoarseConversionValue` and `AppyConversionValueError`.
+
+### Fixed
+
+- Stop scheduled retries after tracking is disabled and isolate late responses from new batches.
+- Resolve explicit links while tracking is off. On opt-in, start the first measured launch immediately without routing the same link twice.
+- Associate early events with the first open, preserve purchase timestamps and trim invisible padding around offline link slugs.
+- Refresh removed conversion rules, evaluate early events together and allow a rejected system update to be retried.
+
+## [1.0.0] - 2026-11-02
 
 First public release.
 

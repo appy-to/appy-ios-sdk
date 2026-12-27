@@ -6,7 +6,7 @@ public final class Appy: @unchecked Sendable {
         defaults: UserDefaults(suiteName: "to.appy.sdk") ?? .standard,
         eventsFile: Platform.eventsFile
     )
-    public static let sdkVersion = "1.0.0"
+    public static let sdkVersion = "1.1.0"
 
     enum LaunchPhase {
         case idle, waiting, resolving, sending, finished, skipped
@@ -25,12 +25,17 @@ public final class Appy: @unchecked Sendable {
     let logSink: (AppyLogLevel, String) -> Void
     let openURL: (URL) -> Bool
     let appleAdsToken: () -> String?
+    let conversionValues: ConversionValueUpdater
+    let attAuthorized: () -> Bool
     let installId: String
     var configuration: AppyConfiguration?
     var linkDomains: [String] = []
     var emailDomains: [String] = []
     var firstOpenCompleted: Bool
     var trackingOn: Bool
+    var adConsent: AdvertisingConsent?
+    var adConsentInFlightRevision: Int64?
+    var acknowledgedAdConsentRevision: Int64
     var userIdValue: String?
     var capturedDevice: [String: Any] = [:]
     var handler: ((AppyDeepLinkResult) -> Void)?
@@ -40,9 +45,16 @@ public final class Appy: @unchecked Sendable {
     var attributionHandler: ((AppyAttribution) -> Void)?
     var undeliveredAttribution: AppyAttribution?
     var storedAttribution: AppyAttribution?
+    var conversionRules: [ConversionRule] = []
     var earlyURLs: [URL] = []
     var launch = LaunchPhase.idle
     var hasSentOpen = false
+    var trackingGeneration = 0
+    var launchOpenId = UUID().uuidString
+    var pendingConversions: [(String, Decimal?, Date)] = []
+    var conversionInFlight: Int?
+    var nextConversion: ConversionRule?
+    var resolvedExplicitLink = false
     var events: [[String: Any]] = []
     var flushWanted = false
     var isSending = false
@@ -60,7 +72,9 @@ public final class Appy: @unchecked Sendable {
         after: ((TimeInterval, @escaping () -> Void) -> Void)? = nil,
         log: @escaping (AppyLogLevel, String) -> Void = Platform.log,
         openURL: @escaping (URL) -> Bool = Platform.openURL,
-        appleAdsToken: @escaping () -> String? = Platform.appleAdsToken
+        appleAdsToken: @escaping () -> String? = Platform.appleAdsToken,
+        conversionValues: @escaping ConversionValueUpdater = Platform.updateConversionValue,
+        attAuthorized: @escaping () -> Bool = Platform.attAuthorized
     ) {
         let queue = self.queue
         self.transport = transport
@@ -71,14 +85,24 @@ public final class Appy: @unchecked Sendable {
         logSink = log
         self.openURL = openURL
         self.appleAdsToken = appleAdsToken
+        self.conversionValues = conversionValues
+        self.attAuthorized = attAuthorized
         let storedId = defaults.string(forKey: "installId") ?? ""
         installId = UUID(uuidString: storedId) == nil ? UUID().uuidString.lowercased() : storedId
         defaults.set(installId, forKey: "installId")
         firstOpenCompleted = defaults.bool(forKey: "firstOpenCompleted")
+        if !firstOpenCompleted, let pending = defaults.string(forKey: "pendingOpenId"), UUID(uuidString: pending) != nil {
+            launchOpenId = pending
+        }
         trackingOn = defaults.object(forKey: "trackingEnabled") as? Bool ?? true
+        adConsent = defaults.data(forKey: "adConsent").flatMap { try? JSONDecoder().decode(AdvertisingConsent.self, from: $0) }
+        acknowledgedAdConsentRevision = (defaults.object(forKey: "adConsentAcknowledgedRevision") as? NSNumber)?.int64Value ?? 0
         userIdValue = defaults.string(forKey: "userId")
         let savedAttribution = defaults.data(forKey: "attribution").flatMap { try? JSONSerialization.jsonObject(with: $0) }
         storedAttribution = (savedAttribution as? [String: Any]).map(Links.attribution(from:))
+        if let savedSchema = defaults.data(forKey: "conversionSchema").flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [[String: Any]] {
+            conversionRules = ConversionRule.parse(savedSchema)
+        }
         queue.async { self.loadEvents() }
     }
 
@@ -121,6 +145,15 @@ public final class Appy: @unchecked Sendable {
         queue.async { self.storeUserId(userId) }
     }
 
+    /// Sets the app's advertising choices. The SDK checks ATT independently.
+    /// Supply an advertising identifier only after obtaining the user's permission.
+    public func setAdConsent(userData: Bool, personalization: Bool = false, advertisingId: String? = nil) {
+        queue.async {
+            self.updateAdConsent(userData: userData, personalization: personalization, advertisingId: advertisingId)
+            self.syncAdConsent()
+        }
+    }
+
     public var isTrackingEnabled: Bool {
         get { queue.sync { trackingOn } }
         set { queue.async { self.setTracking(newValue) } }
@@ -141,7 +174,10 @@ public final class Appy: @unchecked Sendable {
     }
 
     public func flush() {
-        queue.async { self.requestFlush() }
+        queue.async {
+            self.syncAdConsent()
+            self.requestFlush()
+        }
     }
 
     func configure(_ configuration: AppyConfiguration) {
@@ -191,6 +227,7 @@ public final class Appy: @unchecked Sendable {
         let links = early.filter { !isEmailLink($0) && isAppyLink($0) }
         if !trackingOn {
             skipLaunchOpen()
+            syncAdConsent()
             links.forEach { sendOpen($0, isLaunch: false) }
         } else if let first = links.first {
             beginLaunchOpen(first)
@@ -249,15 +286,32 @@ public final class Appy: @unchecked Sendable {
     }
 
     func setTracking(_ enabled: Bool) {
+        let changed = enabled != trackingOn
+        if changed && !enabled {
+            trackingGeneration += 1
+            defaults.removeObject(forKey: "pendingOpenId")
+            launchOpenId = UUID().uuidString
+            pendingConversions.removeAll()
+            nextConversion = nil
+            resolvedExplicitLink = false
+        }
         trackingOn = enabled
         defaults.set(enabled, forKey: "trackingEnabled")
+        if changed, adConsent != nil {
+            refreshAdConsent()
+            syncAdConsent()
+        }
         if !enabled {
             clearEvents()
-            if launch == .waiting {
+            if launch == .waiting || launch == .resolving || launch == .sending || (launch == .finished && !firstOpenCompleted) {
+                hasSentOpen = false
+                if deferredWait == .waiting { deferredWait = .notStarted }
                 skipLaunchOpen()
             }
         } else if launch == .skipped, !hasSentOpen {
-            awaitDeferredLink()
+            // A link resolved without tracking already answered the routing callback.
+            if resolvedExplicitLink { deferredWait = .done }
+            else { awaitDeferredLink() }
             beginLaunchOpen(nil)
         }
     }

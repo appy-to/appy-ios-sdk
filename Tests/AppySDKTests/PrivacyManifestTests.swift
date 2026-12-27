@@ -8,10 +8,10 @@ final class PrivacyManifestTests: XCTestCase {
         return try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
     }
 
-    func testDeclaresNoTracking() throws {
+    func testDeclaresSeparateAdvertisingHost() throws {
         let plist = try manifest()
-        XCTAssertEqual(plist["NSPrivacyTracking"] as? Bool, false)
-        XCTAssertEqual((plist["NSPrivacyTrackingDomains"] as? [String])?.isEmpty, true)
+        XCTAssertEqual(plist["NSPrivacyTracking"] as? Bool, true)
+        XCTAssertEqual(plist["NSPrivacyTrackingDomains"] as? [String], ["ads-api.appy.to"])
     }
 
     func testDeclaresWhatTheSDKSends() throws {
@@ -30,10 +30,11 @@ final class PrivacyManifestTests: XCTestCase {
         ])
         for (type, entry) in declared {
             XCTAssertEqual(entry["NSPrivacyCollectedDataTypeLinked"] as? Bool, true, type)
-            XCTAssertEqual(entry["NSPrivacyCollectedDataTypeTracking"] as? Bool, false, type)
+            let usedForAdvertising = type != "NSPrivacyCollectedDataTypeOtherDataTypes"
+            XCTAssertEqual(entry["NSPrivacyCollectedDataTypeTracking"] as? Bool, usedForAdvertising, type)
             let purposes = Set(entry["NSPrivacyCollectedDataTypePurposes"] as? [String] ?? [])
             XCTAssertTrue(purposes.contains("NSPrivacyCollectedDataTypePurposeAnalytics"), type)
-            XCTAssertFalse(purposes.contains("NSPrivacyCollectedDataTypePurposeThirdPartyAdvertising"), type)
+            XCTAssertEqual(purposes.contains("NSPrivacyCollectedDataTypePurposeThirdPartyAdvertising"), usedForAdvertising, type)
         }
     }
 
@@ -52,6 +53,6 @@ final class PrivacyManifestTests: XCTestCase {
         let body = try XCTUnwrap(harness.opens.first)
         let device = try XCTUnwrap(body["device"] as? [String: Any])
         XCTAssertEqual(Set(device.keys), ["platform", "osVersion", "model", "locale"])
-        XCTAssertEqual(Set(body.keys).subtracting(["url", "userId", "appleAdsToken"]), ["installId", "firstLaunch", "trackingEnabled", "device", "app", "sdkVersion"])
+        XCTAssertEqual(Set(body.keys).subtracting(["url", "userId", "appleAdsToken"]), ["installId", "openId", "firstLaunch", "trackingEnabled", "device", "app", "sdkVersion"])
     }
 }

@@ -4,7 +4,7 @@
 
 Deep links, install attribution and in-app events for your iOS app.
 
-**1.0.0** · iOS 13+ · Swift 5.9+ · [MIT](LICENSE)
+**1.1.0** · iOS 13+ · Swift 5.9+ · [MIT](LICENSE)
 
 [Step-by-step setup](QUICKSTART.md) · [Your dashboard values](SETUP.md) · [API reference](#api-reference) · [Support](mailto:support@appy.to)
 
@@ -18,7 +18,7 @@ Replace `YOUR_PUBLISHABLE_KEY` and `your-app.appy.to` below with those two value
 
 ### 2. Install
 
-In Xcode, choose **File → Add Package Dependencies…**, enter the URL below, select `1.0.0` or later within major version 1, and add **AppySDK** to your app target.
+In Xcode, choose **File → Add Package Dependencies…**, enter the URL below, select `1.1.0` or later within major version 1, and add **AppySDK** to your app target.
 
 ```text
 https://github.com/appy-to/appy-ios-sdk.git
@@ -81,26 +81,26 @@ The sections below cover platform settings, callbacks, events, consent, troubles
 The SDK is a public Swift package. To add it in Xcode:
 
 1. Choose **File > Add Package Dependencies…** and enter `https://github.com/appy-to/appy-ios-sdk.git`.
-2. Pick **Up to Next Major Version** from `1.0.0`.
+2. Pick **Up to Next Major Version** from `1.1.0`.
 3. Add the **AppySDK** library to your app target.
 
 In a `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/appy-to/appy-ios-sdk.git", from: "1.0.0")
+    .package(url: "https://github.com/appy-to/appy-ios-sdk.git", from: "1.1.0")
 ],
 targets: [
     .target(name: "YourApp", dependencies: [.product(name: "AppySDK", package: "appy-ios-sdk")])
 ]
 ```
 
-Maintainers can verify the public SPM tag in a fresh consumer with `scripts/verify-spm.sh 1.0.0` on a Mac with Xcode. This resolves the GitHub dependency and compiles it for macOS and the iOS simulator; it does not exercise live attribution or device routing.
+Maintainers can verify the public SPM tag in a fresh consumer with `scripts/verify-spm.sh 1.1.0` on a Mac with Xcode. This resolves the GitHub dependency and compiles it for macOS and the iOS simulator; it does not exercise live attribution or device routing.
 
 For CocoaPods, add to your app target and run `pod install`:
 
 ```ruby
-pod 'AppySDK', :git => 'https://github.com/appy-to/appy-ios-sdk.git', :tag => '1.0.0'
+pod 'AppySDK', :git => 'https://github.com/appy-to/appy-ios-sdk.git', :tag => '1.1.0'
 ```
 
 ## 1. Register your app with Appy
@@ -406,6 +406,38 @@ Appy.shared.onAttribution = { attribution in
 
 On the first launch the SDK reads the Apple Ads attribution token from AdServices (iOS 14.3 and newer) and sends it with the launch. Appy asks Apple's attribution API on the server, which needs no App Tracking Transparency prompt and no IDFA, and stores the campaign, ad group, keyword and ad on the install. Apple's answer can take a few seconds, so it is not part of `onAttribution`; it appears on the install in the dashboard, in `GET /v1/apps/{appId}/installs/{installId}` as `attribution.network`, and in install postbacks. The SDK loads AdServices at run time, so there is nothing to link. Turn the lookup off with the Apple Ads setting of your app in the dashboard.
 
+### SKAdNetwork and AdAttributionKit
+
+Apple measures installs from ads in other apps with AdAttributionKit (iOS 17.4 and newer) and SKAdNetwork. The ad network receives Apple's postback; add these keys to your app's `Info.plist` so Apple also sends Appy a copy of every winning postback, and the app page in the dashboard shows installs, re-engagements and conversion values by network and campaign:
+
+```xml
+<key>NSAdvertisingAttributionReportEndpoint</key>
+<string>https://appy.to</string>
+<key>AttributionCopyEndpoint</key>
+<string>https://appy.to</string>
+<key>EligibleForAdAttributionKitReengagementPostbackCopies</key>
+<true/>
+```
+
+Set the App Store ID and bundle ID of your app in the dashboard: Apple names the app in postbacks only by its App Store ID, and Appy checks with the App Store that the two belong together before it shows the postbacks.
+
+Update the conversion value after the events that matter. One call updates AdAttributionKit on iOS 17.4 and newer and SKAdNetwork on iOS 16.1 and newer, as Apple recommends for apps that use both:
+
+```swift
+Appy.shared.updateConversionValue(12, coarseValue: .medium)
+Appy.shared.updateConversionValue(40, coarseValue: .high, lockWindow: true) { error in
+    if let error { print("Conversion value not accepted: \(error)") }
+}
+```
+
+| Rule | Otherwise |
+|---|---|
+| The fine value is 0-63 | Nothing is sent; the completion gets `AppyConversionValueError.invalidFineValue`. |
+| iOS 16.1 or newer | The completion gets `.unsupported`. |
+| Apple accepts the value | The completion gets `.rejected` with Apple's message, for example when no postback is waiting. |
+
+Only the first conversion window carries the fine value; later windows carry the coarse value. `lockWindow: true` ends the current window early so Apple sends its postback sooner. Values never reach Appy's servers from the SDK: they go to Apple, which reports them in the postbacks. The completion runs on the main thread.
+
 Attribution on the device is for analytics and personalization. Before you pay a referral reward, check the install from your backend with `GET /v1/apps/{appId}/installs?userId=<user ID>` (see [Identify users](#10-identify-users)), and pay when its `attribution.verified` is `true`, which means Appy confirmed the link itself: it opened the app, or the store passed it to the install.
 
 ## 9. Track events
@@ -492,7 +524,7 @@ What the SDK sends:
 
 As with any HTTPS request, the server also sees the request's IP address. Appy turns it into a daily-rotating keyed hash for deferred deep linking and does not store the address; see [how attribution works and what is stored](https://appy.to/docs/attribution).
 
-The SDK does not show an App Tracking Transparency prompt, does not read the IDFA and sends nothing to ad networks. Apple does not allow deriving data from a device to identify it uniquely, so review deferred deep linking with your privacy team. If you want only installs Appy can verify, turn on [Strict attribution](#strict-attribution) in the dashboard.
+The SDK checks App Tracking Transparency status without prompting and does not fetch the IDFA. With consent, your app can provide an IDFA for eligible server-side advertising conversions. Apple does not allow deriving data from a device to identify it uniquely, so review deferred deep linking with your privacy team. If you want only installs Appy can verify, turn on [Strict attribution](#strict-attribution) in the dashboard.
 
 ```swift
 Appy.shared.isTrackingEnabled = false
@@ -502,14 +534,14 @@ The flag defaults to `true` and is persisted. When it is `false`:
 
 - the event queue is deleted and new events are ignored;
 - the launch open is skipped, and with it the deferred deep link and the install attribution;
-- links your app passes to `handle(url:)` are still resolved, with `trackingEnabled: false` and without the user ID. The server stores nothing for them.
+- links your app passes to `handle(url:)` are still resolved, with `trackingEnabled: false` and without the user ID. They do not create measured opens.
 
 If you ask for consent first, see [Waiting for consent](#waiting-for-consent).
 
 The package ships `PrivacyInfo.xcprivacy`, which declares:
 
-- no tracking;
-- the collected data types Device ID (the install ID), User ID, Product Interaction, Purchase History, Advertising Data (Apple Ads attribution) and Other Data Types (device model, OS version and locale), linked to the user, not used for tracking, for app functionality and analytics;
+- `NSPrivacyTracking = true` and the tracking domain `ads-api.appy.to`,
+- Device ID, User ID, Product Interaction, Purchase History and Advertising Data marked for tracking, with Other Data Types marked as not used for tracking,
 - the `UserDefaults` API with reason `CA92.1`.
 
 You remain responsible for your App Store privacy details. [Privacy labels](https://appy.to/docs/sdk/privacy-labels) lists the answers for App Store Connect and Google Play with strict and standard attribution.
@@ -529,9 +561,9 @@ Consent.onAnswer = { granted in
 }
 ```
 
-Before consent the SDK sends no launch open, no events and no user ID. Links your app passes to `handle(url:)` are still resolved, and the server stores nothing for them.
+Before consent the SDK sends no launch open, no events and no user ID. Links your app passes to `handle(url:)` are still resolved, without creating a measured open.
 
-When tracking turns on, the first-launch lookup, its `deferredDeepLinkTimeout` and `onDeepLink` start at that moment, also when the user consents on a later launch. The install attribution follows through `onAttribution`. If an Appy link opened the app earlier in the same launch, the lookup waits for the next launch.
+When tracking turns on, the first-launch lookup, its `deferredDeepLinkTimeout` and `onDeepLink` start at that moment, also when the user consents on a later launch. The install attribution follows through `onAttribution`. An explicit link already delivered in this launch is not routed again.
 
 ### Deleting a user's data
 
@@ -603,12 +635,37 @@ The SDK uses Apple platform frameworks and has no external Swift package depende
 
 For the data your app sends and the consent controls available to you, see [Privacy and opt-out](#11-privacy-and-opt-out). Implementation details and size measurements are not needed to follow the setup above.
 
+## Automatic conversion rules
+
+The SDK buffers up to 1,000 events for up to 60 seconds while waiting for launch rules. It evaluates the highest matching value, remembers successful updates and permits a later event to retry a rejected value. A successful empty schema clears cached rules. Failed opens keep the cache.
+
+## Verify purchases in 1.1.0
+
+In a test app, track `purchase` twice with different `deduplicationId` values, `order-101` and `order-102`. Use `24.50` and `11.99` in `TRY` with properties `product_id: "pro_monthly"` and `plan: "pro"`. Flush, wait for acceptance, then replay `order-101`. Expect two purchases totaling 36.49 TRY. Use real store transaction IDs in production and reuse the same ID on the server.
+
+Events queued before first-open confirmation carry the launch ID. Appy preserves the event time for activity reports. Within 24 hours of the first open, an earlier SDK event with a matching ID can count toward acquisition.
+
+## Advertising consent
+
+The tracking switch controls analytics. Disabling it clears queued events and cancels pending retries. Requests already sent can finish. Explicit links still resolve and a pending advertising consent withdrawal can still reach Appy. Enabling tracking starts any skipped first launch, even after a link was resolved. Reapply the current advertising choice after enabling analytics.
+
+
+Available in SDK version 1.1.0. To include eligible installs in advertising conversion delivery, call `setAdConsent` before configuring the SDK when the choice is already available. Call it again when the user's choice changes. The advertising identifier is optional and should only be provided with permission.
+
+```swift
+Appy.shared.setAdConsent(userData: hasAdUserDataConsent, advertisingId: permittedIDFA)
+```
+
+Pass `userData: false` to revoke advertising user data consent. Advertising personalization is a separate option and defaults to false.
+
+The SDK checks iOS App Tracking Transparency independently. Hosted iOS advertising requests use `ads-api.appy.to`. The SDK uses its regular API host when ATT is denied. For a self-hosted API, configure a separate HTTPS advertising host and declare it in your app's privacy manifest.
+
 ## API reference
 
 | `Appy` | |
 |---|---|
 | `static let shared: Appy` | The SDK instance |
-| `static let sdkVersion: String` | `"1.0.0"`, also sent as `X-Appy-SDK: ios/1.0.0` |
+| `static let sdkVersion: String` | `"1.1.0"`, also sent as `X-Appy-SDK: ios/1.1.0` |
 | `static func configure(_ configuration: AppyConfiguration)` | Starts the SDK. Call once, early. |
 | `var onDeepLink: ((AppyDeepLinkResult) -> Void)?` | Called on the main thread, once on the first launch and for each Appy link that opens the app |
 | `var onAttribution: ((AppyAttribution) -> Void)?` | Called on the main thread once, when Appy answers the first launch |
@@ -619,8 +676,10 @@ For the data your app sends and the consent controls available to you, see [Priv
 | `func track(_ name: String, properties: [String: Any] = [:], revenue: Decimal? = nil, currency: String? = nil, deduplicationId: String? = nil)` | Queues an event |
 | `func setUserId(_ userId: String?)` | Sets or clears the user ID (at most 128 characters) |
 | `var isTrackingEnabled: Bool { get set }` | Persisted opt-out, default `true` |
+| `setAdConsent(userData:personalization:advertisingId:)` | Sets advertising consent. Personalization defaults to false. The advertising ID is optional. |
 | `func link(slug: String, parameters: [String: String] = [:]) -> URL?` | Builds a share link |
 | `func flush()` | Sends queued events now, within the rules above |
+| `func updateConversionValue(_ fineValue: Int, coarseValue: AppyCoarseConversionValue = .low, lockWindow: Bool = false, completion: ((Error?) -> Void)? = nil)` | Updates the AdAttributionKit and SKAdNetwork conversion value |
 
 The other public types:
 
@@ -630,27 +689,13 @@ The other public types:
 - **`AppyAttribution`** is `Equatable` and `Sendable`. It has the properties in [Install attribution](#8-install-attribution) and a public initializer where every argument except `isOrganic` has a default.
 - **`AppyError`** is an `Error`: `timeout`, `network`, `invalidResponse`.
 - **`AppyLogLevel`** is an `Int`-backed, `Comparable` enum: `none`, `error`, `warning`, `info`, `debug`.
+- **`AppyCoarseConversionValue`** is a `String`-backed enum: `low`, `medium`, `high`.
+- **`AppyConversionValueError`** is an `Error`: `invalidFineValue`, `unsupported`, `rejected(String)`.
 
 All public methods are safe to call from any thread. `track`, `setUserId`, `flush` and the setters return immediately. `handle`, `link` and the getters wait only for the SDK's queue, never for the network.
 
 Each request carries `Authorization: Bearer <publishable key>`, `Content-Type: application/json`, `Accept: application/json` and `X-Appy-SDK`. Network errors, 429 and 5xx responses are retried up to three attempts in total, after about 1 and 2 seconds, or after a `Retry-After` of at most 10 seconds. Other 4xx responses are not retried.
 
-## For maintainers: publishing
+## Verify the release
 
-The SDK lives in `sdks/ios` of the Appy monorepo. SwiftPM needs `Package.swift` at a repository root, so releases go to a dedicated repository split from that folder.
-
-1. Update `Appy.sdkVersion` in `Sources/AppySDK/Appy.swift` and add the release to `CHANGELOG.md`. The tag must equal `Appy.sdkVersion`.
-2. From `sdks/ios`, run `swift build`, `swift test`, `xcodebuild -scheme AppySDK -destination 'generic/platform=iOS Simulator' build` and `xcodebuild test -scheme AppySDK -destination 'platform=iOS Simulator,name=<an installed iPhone simulator>'`.
-3. If the source changed, remeasure [Lightweight by design](#lightweight-by-design):
-   - count non-blank lines in `Sources/AppySDK/*.swift`;
-   - build with `xcodebuild -scheme AppySDK -destination generic/platform=iOS -configuration Release build CODE_SIGNING_ALLOWED=NO CLANG_COVERAGE_MAPPING=NO` and take the size of `AppySDK.o`;
-   - link a minimal app that calls the public API against that `AppySDK.o` with `swiftc -target arm64-apple-ios13.0 -O … -Xlinker -dead_strip -Xlinker -map -Xlinker app.map`, and add up the sizes of the symbols that `app.map` attributes to `AppySDK.o`.
-4. Commit, then publish the folder's history and the version tag from the monorepo root. Without `--push` the script only prints the split commit:
-
-   ```bash
-   sdks/scripts/mirror-sdk.sh ios git@github.com:appy-to/appy-ios-sdk.git --push
-   ```
-
-   `git subtree split` produces the same commits for the same history, so each release fast-forwards `main`. The script refuses to move a tag that already exists.
-5. `AppySDK.podspec` at the package root reads its version from `Appy.sdkVersion`. CocoaPods trunk no longer accepts new pods, so CocoaPods users install with `pod 'AppySDK', :git => '<repository URL>', :tag => '<version>'`; check it with `pod lib lint AppySDK.podspec`.
-6. Add the package to a clean app project with **File > Add Package Dependencies…**, and with the `pod` line above, before announcing the release. The private monorepo release guide (`sdks/RELEASING.md`) has the order across all SDKs.
+Run `swift test` from the package root. On a Mac with Xcode, run `scripts/verify-spm.sh 1.1.0` to resolve the public tag in a fresh consumer, build for macOS and the iOS simulator, and check the bundled privacy manifest.
